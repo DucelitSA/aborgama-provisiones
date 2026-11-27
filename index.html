@@ -559,7 +559,7 @@ footer{text-align:center;padding:14px;font-size:11px;color:var(--g5);}
 
   <!-- Vista resumen por empleado (cuando se elige Todos) -->
   <div id="costResBox">
-    <div class="sh" style="margin-top:4px"><div class="st">Resumen anual por empleado</div></div>
+    <div class="sh" style="margin-top:4px"><div class="st">Resumen <span>anual</span> por empleado</div></div>
     <div class="tw"><table class="t" id="tCostRes">
       <thead><tr>
         <th>N°</th><th>Nombre</th><th>CC</th>
@@ -2435,66 +2435,84 @@ function expCostXLSX(){
       if(filtEmp&&String(e.num)!==String(filtEmp))return false;
       return true;
     });
+    // Tasas aportes patronales (para formulas)
+    var bpseP=(prm.bpse||7.5)/100, fonpP=(prm.fonp||5)/100, frlpP=(prm.frlp||0.125)/100;
+    var tasaAP=+(bpseP+fonpP+frlpP).toFixed(5); // ej: 0.12625
 
     // Colores Aborgama
-    var CLR_HEAD={fgColor:{rgb:'FF2BBFA0'}}; // teal
-    var CLR_HEAD_ORA={fgColor:{rgb:'FFF57F17'}}; // naranja
-    var CLR_HEAD_PUR={fgColor:{rgb:'FF7B1FA2'}}; // morado
-    var CLR_HEAD_RED={fgColor:{rgb:'FFE53935'}}; // rojo
-    var CLR_WHITE={fgColor:{rgb:'FFFFFFFF'}};
+    var CLR_HEAD={fgColor:{rgb:'FF2BBFA0'}};
+    var CLR_HEAD_ORA={fgColor:{rgb:'FFF57F17'}};
+    var CLR_HEAD_PUR={fgColor:{rgb:'FF7B1FA2'}};
+    var CLR_HEAD_RED={fgColor:{rgb:'FFE53935'}};
     var CLR_TEAL_BG={fgColor:{rgb:'FFE0F7F4'}};
     var CLR_ORA_BG={fgColor:{rgb:'FFFFF8E1'}};
     var CLR_PUR_BG={fgColor:{rgb:'FFF3E5F5'}};
     var CLR_RED_BG={fgColor:{rgb:'FFFFEBEE'}};
-
+    // numFmt con coma decimal (formato ES-UY)
+    var FMT='#.##0,00';
     var stHdr=function(bg){return {font:{bold:true,color:{rgb:'FFFFFFFF'},sz:9},fill:bg,alignment:{horizontal:'center',wrapText:true},border:{bottom:{style:'medium',color:{rgb:'FFFFFFFF'}}}};};
-    var stNum=function(bg){return {numFmt:'#,##0.00',alignment:{horizontal:'right'},fill:bg||{fgColor:{rgb:'FFFFFFFF'}}};};
+    var stNum=function(bg){return {numFmt:FMT,alignment:{horizontal:'right'},fill:bg||{fgColor:{rgb:'FFFFFFFF'}}};};
     var stTxt=function(){return {font:{sz:9}};};
-    var stTot=function(clr){return {font:{bold:true,color:{rgb:clr||'FF000000'},sz:9},numFmt:'#,##0.00',alignment:{horizontal:'right'},fill:{fgColor:{rgb:'FFE0F7F4'}},border:{top:{style:'medium',color:{rgb:'FF2BBFA0'}}}};};
+    var stTot=function(clr){return {font:{bold:true,color:{rgb:clr||'FF000000'},sz:9},numFmt:FMT,alignment:{horizontal:'right'},fill:{fgColor:{rgb:'FFE0F7F4'}},border:{top:{style:'medium',color:{rgb:'FF2BBFA0'}}}};};
 
-    // Cabeceras con grupos de colores
+    // Fila parametros oculta (fila 2): tasa AP en celda U2
+    // Datos empiezan en fila 3
     var hdrs=[
       {v:'N°',s:stHdr(CLR_HEAD)},{v:'Nombre',s:stHdr(CLR_HEAD)},{v:'CC',s:stHdr(CLR_HEAD)},{v:'Centro CC',s:stHdr(CLR_HEAD)},{v:'Mes',s:stHdr(CLR_HEAD)},
       {v:'Sueldo',s:stHdr(CLR_HEAD)},{v:'Presentismo',s:stHdr(CLR_HEAD)},{v:'Pres.Ant (G.19.601)',s:stHdr(CLR_HEAD)},
       {v:'Horas Extras',s:stHdr(CLR_HEAD)},{v:'Viáticos',s:stHdr(CLR_HEAD)},{v:'Prima',s:stHdr(CLR_HEAD)},
       {v:'SV Cobrado',s:stHdr(CLR_HEAD)},{v:'Despidos',s:stHdr(CLR_HEAD)},
       {v:'Total Haberes',s:stHdr({fgColor:{rgb:'FF1A8C74'}})},
-      {v:'Ap.Patronales',s:stHdr(CLR_HEAD_ORA)},
+      {v:'Ap.Patronales ('+((bpseP+fonpP+frlpP)*100).toFixed(3)+'%)',s:stHdr(CLR_HEAD_ORA)},
       {v:'Prov.Licencia (c/cargas)',s:stHdr(CLR_HEAD_PUR)},
       {v:'Prov.Sal. Vacacional',s:stHdr(CLR_HEAD_PUR)},
       {v:'Prov.Aguinaldo (c/BPS)',s:stHdr(CLR_HEAD_PUR)},
       {v:'Total Provisiones',s:stHdr({fgColor:{rgb:'FF4A148C'}})},
-      {v:'Costo Total Empresa',s:stHdr(CLR_HEAD_RED)}
+      {v:'Costo Total Empresa',s:stHdr(CLR_HEAD_RED)},
+      {v:'Tasa AP',s:{font:{bold:true,sz:8,color:{rgb:'FF9E9E9E'}},fill:{fgColor:{rgb:'FFF5F5F5'}}}}
     ];
+    // Fila param: tasa en col U (index 20)
+    var paramRow=new Array(20).fill({v:'',s:stTxt()});
+    paramRow.push({v:tasaAP,s:{numFmt:'0.00000',font:{sz:8,color:{rgb:'FFB0B0B0'}}}});
 
-    var dataRows=[hdrs];
+    var dataRows=[hdrs,paramRow];
     var mS=cMesFilt?cMesFilt:1, mE=cMesFilt?cMesFilt:12;
     lista.forEach(function(e){
       for(var m2=mS;m2<=mE;m2++){
         var d=calcCostEmp(e,m2,cAnio);
         if(d.costo<0.01)continue;
-        var r=dataRows.length+1; // fila actual en Excel (1-indexed, +1 por header)
-        // F=sueldo G=pres H=presAnt I=hext J=viat K=prima L=agPag M=desp
-        // N=TotHab O=apPat P=provLic Q=provSV R=provAg S=TotProv T=CostoTotal
-        // Columnas: A=1,B=2,...,F=6,G=7,H=8,I=9,J=10,K=11,L=12,M=13,N=14,O=15,P=16,Q=17,R=18,S=19,T=20
+        var r=dataRows.length+1; // fila Excel actual
+        // Col layout: A B C D E | F G H I J K L M | N | O | P Q R | S | T | U
+        // F=Sueldo G=Pres H=PresAnt I=HE J=Viat K=Prima L=SVcob M=Desp
+        // N=TotHab=SUM(F:M)
+        // O=ApPat=N*$U$2
+        // P=ProvLic Q=ProvSV R=ProvAg
+        // S=TotProv=SUM(P:R)
+        // T=CostoTotal=N+O+S
         dataRows.push([
           {v:e.num,s:stTxt()},{v:e.nombre,s:stTxt()},{v:e.cc,s:stTxt()},{v:ccN(e.cc),s:stTxt()},{v:MNa[m2-1],s:stTxt()},
-          {v:+d.s.toFixed(2),s:stNum()},{v:+d.pres.toFixed(2),s:stNum()},{v:+d.presAnt.toFixed(2),s:stNum()},
-          {v:+d.hext.toFixed(2),s:stNum()},{v:+d.viat.toFixed(2),s:stNum()},{v:+d.prima.toFixed(2),s:stNum()},
-          {v:+d.agPag.toFixed(2),s:stNum()},{v:+d.desp.toFixed(2),s:stNum()},
-          {t:'n',f:'SUM(F'+r+':M'+r+')',s:stNum(CLR_TEAL_BG)},   // N: Total Haberes
-          {v:+d.apPat.toFixed(2),s:stNum(CLR_ORA_BG)},            // O: Ap Patronales
-          {v:+d.provLic.toFixed(2),s:stNum(CLR_PUR_BG)},          // P: Prov Lic
-          {v:+d.provSV.toFixed(2),s:stNum(CLR_PUR_BG)},           // Q: Prov SV
-          {v:+d.provAg.toFixed(2),s:stNum(CLR_PUR_BG)},           // R: Prov Ag
-          {t:'n',f:'SUM(P'+r+':R'+r+')',s:stNum(CLR_PUR_BG)},     // S: Total Provisiones
-          {t:'n',f:'N'+r+'+O'+r+'+S'+r,s:stNum(CLR_RED_BG)}       // T: Costo Total
+          {v:+d.s.toFixed(2),t:'n',s:stNum()},
+          {v:+d.pres.toFixed(2),t:'n',s:stNum()},
+          {v:+d.presAnt.toFixed(2),t:'n',s:stNum()},
+          {v:+d.hext.toFixed(2),t:'n',s:stNum()},
+          {v:+d.viat.toFixed(2),t:'n',s:stNum()},
+          {v:+d.prima.toFixed(2),t:'n',s:stNum()},
+          {v:+d.agPag.toFixed(2),t:'n',s:stNum()},
+          {v:+d.desp.toFixed(2),t:'n',s:stNum()},
+          {v:+d.haberes.toFixed(2),t:'n',f:'SUM(F'+r+':M'+r+')',s:stNum(CLR_TEAL_BG)},
+          {v:+d.apPat.toFixed(2),t:'n',f:'N'+r+'*$U$2',s:stNum(CLR_ORA_BG)},
+          {v:+d.provLic.toFixed(2),t:'n',s:stNum(CLR_PUR_BG)},
+          {v:+d.provSV.toFixed(2),t:'n',s:stNum(CLR_PUR_BG)},
+          {v:+d.provAg.toFixed(2),t:'n',s:stNum(CLR_PUR_BG)},
+          {v:+d.provTot.toFixed(2),t:'n',f:'SUM(P'+r+':R'+r+')',s:stNum(CLR_PUR_BG)},
+          {v:+d.costo.toFixed(2),t:'n',f:'N'+r+'+O'+r+'+S'+r,s:stNum(CLR_RED_BG)},
+          {v:'',s:stTxt()}
         ]);
       }
     });
 
-    // Fila de totales al final
-    var firstData=2, lastData=dataRows.length;
+    // Fila TOTAL
+    var firstData=3, lastData=dataRows.length;
     if(lastData>=firstData){
       dataRows.push([
         {v:'TOTAL',s:{font:{bold:true,sz:9},fill:{fgColor:{rgb:'FFE0F7F4'}},border:{top:{style:'medium',color:{rgb:'FF2BBFA0'}}}}},
@@ -2513,16 +2531,17 @@ function expCostXLSX(){
         {t:'n',f:'SUM(Q'+firstData+':Q'+lastData+')',s:stTot('FF7B1FA2')},
         {t:'n',f:'SUM(R'+firstData+':R'+lastData+')',s:stTot('FF7B1FA2')},
         {t:'n',f:'SUM(S'+firstData+':S'+lastData+')',s:stTot('FF4A148C')},
-        {t:'n',f:'SUM(T'+firstData+':T'+lastData+')',s:stTot('FFE53935')}
+        {t:'n',f:'SUM(T'+firstData+':T'+lastData+')',s:stTot('FFE53935')},
+        {v:'',s:stTxt()}
       ]);
     }
 
     var ws=XLSX.utils.aoa_to_sheet(dataRows);
     ws['!cols']=[{wch:6},{wch:30},{wch:7},{wch:24},{wch:5},
       {wch:12},{wch:12},{wch:14},{wch:12},{wch:10},{wch:10},{wch:12},{wch:10},
-      {wch:14},{wch:14},{wch:14},{wch:12},{wch:14},{wch:14},{wch:14}];
-    ws['!rows']=[{hpt:28}]; // row 1 mas alta para wrap text en headers
-    ws['!freeze']={xSplit:0,ySplit:1,topLeftCell:'A2',activePane:'bottomLeft'}; // freeze fila 1
+      {wch:14},{wch:16},{wch:18},{wch:14},{wch:16},{wch:16},{wch:16},{wch:9}];
+    ws['!rows']=[{hpt:30},{hpt:14}]; // fila 1 alta, fila 2 (param) chica
+    ws['!freeze']={xSplit:0,ySplit:1,topLeftCell:'A2',activePane:'bottomLeft'};
     var wb=XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb,ws,'Costo por Funcionario');
     var sufMes=cMesFilt?'_'+MNa[cMesFilt-1]:'';
