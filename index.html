@@ -144,6 +144,7 @@ footer{text-align:center;padding:14px;font-size:11px;color:var(--g5);}
   <button class="tb" onclick="goTab('imp',this)">&#8679; Importar</button>
   <button class="tb" onclick="goTab('ajus',this)">&#9099; Ajuste Lic.</button>
   <button class="tb" onclick="goTab('cfg',this)">&#9881; Config</button>
+  <button class="tb" onclick="goTab('cost',this)">&#128176; Costo Funcionario</button>
 </nav>
 <main>
 
@@ -494,6 +495,82 @@ footer{text-align:center;padding:14px;font-size:11px;color:var(--g5);}
       </div>
       <button class="btn bp" style="margin-top:12px;width:100%" onclick="saveCtas()">Guardar</button>
     </div>
+  </div>
+</section>
+
+
+<!-- COSTO POR FUNCIONARIO -->
+<section class="pan" id="pan-cost">
+  <div class="sh">
+    <div class="st">Costo por <span>Funcionario</span></div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <button class="btn bo sm" onclick="expCostXLSX()">&#8595; Excel</button>
+      <button class="btn bo sm" onclick="expCostCSV()">&#8595; CSV</button>
+    </div>
+  </div>
+  <div class="pb" style="flex-wrap:wrap;gap:8px">
+    <span style="font-size:11px;font-weight:700;color:var(--g7);text-transform:uppercase">Año:</span>
+    <select id="costAnio" class="fi" style="width:85px" onchange="rendCost()">
+      <option value="2024">2024</option><option value="2025">2025</option><option value="2026" selected>2026</option>
+    </select>
+    <span style="font-size:11px;font-weight:700;color:var(--g7);text-transform:uppercase">CC:</span>
+    <select id="costCC" class="fi" style="width:160px" onchange="rendCost()">
+      <option value="">Todos</option>
+    </select>
+    <span style="font-size:11px;font-weight:700;color:var(--g7);text-transform:uppercase">Empleado:</span>
+    <select id="costEmp" class="fi" style="width:220px" onchange="rendCost()">
+      <option value="">Todos</option>
+    </select>
+    <button class="btn bp" onclick="rendCost()">Actualizar</button>
+  </div>
+
+  <!-- Vista por mes del empleado seleccionado -->
+  <div id="costDetBox" style="display:none">
+    <div class="sh" style="margin-top:4px"><div class="st" id="costDetTit">Detalle mensual</div></div>
+    <div class="tw"><table class="t" id="tCostDet">
+      <thead><tr>
+        <th>Mes</th>
+        <th class="nr">Sueldo</th>
+        <th class="nr">Presentismo</th>
+        <th class="nr">Pres.Ant</th>
+        <th class="nr">HE</th>
+        <th class="nr">Viáticos</th>
+        <th class="nr">Prima</th>
+        <th class="nr">SV cobrado</th>
+        <th class="nr">Despidos</th>
+        <th class="nr" style="background:var(--tbg2,#f5f5f5)">Total Haberes</th>
+        <th class="nr" style="color:var(--ora)">Ap.Pat. Mes</th>
+        <th class="nr" style="color:#7B1FA2">Prov.Lic</th>
+        <th class="nr" style="color:#7B1FA2">Prov.SV</th>
+        <th class="nr" style="color:#7B1FA2">Prov.Ag</th>
+        <th class="nr" style="color:var(--red);font-weight:700">Costo Total</th>
+      </tr></thead>
+      <tbody id="tbCostDet"></tbody>
+    </table></div>
+  </div>
+
+  <!-- Vista resumen por empleado (cuando se elige Todos) -->
+  <div id="costResBox">
+    <div class="sh" style="margin-top:4px"><div class="st">Resumen anual por empleado</div></div>
+    <div class="tw"><table class="t" id="tCostRes">
+      <thead><tr>
+        <th>N°</th><th>Nombre</th><th>CC</th>
+        <th class="nr">Haberes Brutos</th>
+        <th class="nr" style="color:var(--ora)">Ap.Pat. s/haberes</th>
+        <th class="nr" style="color:#7B1FA2">Provisiones</th>
+        <th class="nr" style="color:var(--red);font-weight:700">Costo Total</th>
+      </tr></thead>
+      <tbody id="tbCostRes"></tbody>
+    </table></div>
+  </div>
+
+  <!-- Leyenda -->
+  <div style="background:#E3F2FD;border:1px solid #BBDEFB;border-radius:8px;padding:10px 14px;font-size:11px;color:var(--blu);margin-top:14px">
+    <strong>Composición del Costo Total:</strong><br>
+    <strong>Haberes brutos</strong> = Sueldo + Presentismo + Pres.Ant + HE + Viáticos + Prima + SV cobrado + Despidos<br>
+    <strong>Aportes patronales s/haberes</strong> = BPS patronal (%(bpse)%) + FONASA patronal (%(fonp)%) sobre haberes del mes<br>
+    <strong>Provisiones</strong> = Prov.Licencia (c/cargas) + Prov.SV + Prov.Aguinaldo (c/BPS)<br>
+    <strong>Costo Total</strong> = Haberes + Aportes patronales + Provisiones
   </div>
 </section>
 
@@ -2156,6 +2233,215 @@ function goTab(tab,btn){
   document.getElementById('pan-'+tab).classList.add('on');btn.classList.add('on');
   if(tab==='lics')rendLics();if(tab==='prov')rendProv();
   if(tab==='asnt')rendAs();if(tab==='ajus')rendAjuste();if(tab==='imp')rendHist();if(tab==='cfg')rendCC();
+  if(tab==='cost')rendCost();
+}
+
+// ===================== COSTO POR FUNCIONARIO =====================
+function calcCostEmp(e, m, a){
+  // Haberes del mes desde hist
+  var entry = getHE(e.num, m, a);
+  var s      = entry ? (entry.s      || 0) : 0;
+  var pres   = entry ? (entry.pres   || 0) : 0;
+  var presAnt= entry ? (entry.presAnt|| 0) : 0;
+  var hext   = entry ? (entry.hext   || 0) : 0;
+  var viat   = entry ? (entry.viat   || 0) : 0;
+  var agPag  = entry ? (entry.ag_pag || 0) : 0; // SV cobrado en ese mes
+  var desp   = entry ? (entry.desp   || 0) : 0;
+  var prima  = entry ? Math.max(0,(entry.bsv||0)-s-pres-presAnt-hext-viat) : 0;
+  var haberes = s + pres + presAnt + hext + viat + prima + agPag + desp;
+
+  // Aportes patronales sobre haberes brutos del mes
+  var bpse = (prm.bpse||7.5)/100;
+  var fonp = (prm.fonp||5)/100;
+  var frlp = (prm.frlp||0.125)/100;
+  var apPat = haberes * (bpse + fonp + frlp);
+
+  // Provisiones
+  var p = calcProvEmp(e, m, a);
+  var provTot = (p.licTotal||0) + (p.svTotal||0) + (p.agTotal||0);
+
+  return {
+    s:s, pres:pres, presAnt:presAnt, hext:hext, viat:viat,
+    prima:prima, agPag:agPag, desp:desp,
+    haberes:haberes, apPat:apPat,
+    provLic:p.licTotal||0, provSV:p.svTotal||0, provAg:p.agTotal||0,
+    provTot:provTot,
+    costo: haberes + apPat + provTot
+  };
+}
+
+function rendCost(){
+  var cAnio = parseInt(document.getElementById('costAnio').value||anio);
+  // Poblar select CC
+  var ccSel = document.getElementById('costCC');
+  if(ccSel){
+    var curCC = ccSel.value;
+    ccSel.innerHTML = '<option value="">Todos</option>';
+    ccs.forEach(function(c){ ccSel.innerHTML += '<option value="'+c.id+'"'+(c.id===curCC?' selected':'')+'>'+c.id+' - '+c.n+'</option>'; });
+  }
+  var filtCC2 = ccSel ? ccSel.value : '';
+
+  // Poblar select Empleado
+  var empSel = document.getElementById('costEmp');
+  if(empSel){
+    var curEmp = empSel.value;
+    empSel.innerHTML = '<option value="">Todos</option>';
+    var listaFilt = emps.filter(function(e){ return !filtCC2 || e.cc === filtCC2; });
+    listaFilt.forEach(function(e){
+      empSel.innerHTML += '<option value="'+e.num+'"'+(String(e.num)===String(curEmp)?' selected':'')+'>'+e.num+' - '+e.nombre+'</option>';
+    });
+    // Restaurar selección si cambió el CC y el emp no pertenece
+    if(curEmp && !listaFilt.find(function(e){ return String(e.num)===String(curEmp); }))
+      empSel.value = '';
+  }
+  var filtEmp = empSel ? empSel.value : '';
+
+  var MNa = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Set','Oct','Nov','Dic'];
+
+  if(filtEmp){
+    // Vista detalle mensual de un empleado
+    var e = emps.find(function(x){ return String(x.num)===String(filtEmp); });
+    if(!e){ document.getElementById('tbCostDet').innerHTML='<tr><td colspan="15">Empleado no encontrado</td></tr>'; return; }
+    document.getElementById('costDetBox').style.display='';
+    document.getElementById('costResBox').style.display='none';
+    document.getElementById('costDetTit').textContent = 'Detalle mensual — '+e.nombre+' ('+e.num+') — '+cAnio;
+    var hd='', totRow={s:0,pres:0,presAnt:0,hext:0,viat:0,prima:0,agPag:0,desp:0,haberes:0,apPat:0,provLic:0,provSV:0,provAg:0,costo:0};
+    for(var m2=1;m2<=12;m2++){
+      var c2 = calcCostEmp(e, m2, cAnio);
+      var isFut = (cAnio > anio) || (cAnio === anio && m2 > mes);
+      var rowSt = isFut ? 'opacity:0.4' : '';
+      hd += '<tr style="'+rowSt+'">'
+        + '<td>'+MNa[m2-1]+'</td>'
+        + '<td class="nr">'+fm(c2.s)+'</td>'
+        + '<td class="nr">'+fm(c2.pres)+'</td>'
+        + '<td class="nr">'+fm(c2.presAnt)+'</td>'
+        + '<td class="nr">'+fm(c2.hext)+'</td>'
+        + '<td class="nr">'+fm(c2.viat)+'</td>'
+        + '<td class="nr">'+fm(c2.prima)+'</td>'
+        + '<td class="nr">'+fm(c2.agPag)+'</td>'
+        + '<td class="nr">'+fm(c2.desp)+'</td>'
+        + '<td class="nr" style="font-weight:600">'+fm(c2.haberes)+'</td>'
+        + '<td class="nr" style="color:var(--ora)">'+fm(c2.apPat)+'</td>'
+        + '<td class="nr" style="color:#7B1FA2">'+fm(c2.provLic)+'</td>'
+        + '<td class="nr" style="color:#7B1FA2">'+fm(c2.provSV)+'</td>'
+        + '<td class="nr" style="color:#7B1FA2">'+fm(c2.provAg)+'</td>'
+        + '<td class="nr" style="color:var(--red);font-weight:700">'+fm(c2.costo)+'</td>'
+        + '</tr>';
+      ['s','pres','presAnt','hext','viat','prima','agPag','desp','haberes','apPat','provLic','provSV','provAg','costo'].forEach(function(k){ totRow[k]+=(c2[k]||0); });
+    }
+    // Fila total
+    hd += '<tr style="font-weight:700;border-top:2px solid var(--g3)">'
+      + '<td>TOTAL</td>'
+      + '<td class="nr">'+fm(totRow.s)+'</td>'
+      + '<td class="nr">'+fm(totRow.pres)+'</td>'
+      + '<td class="nr">'+fm(totRow.presAnt)+'</td>'
+      + '<td class="nr">'+fm(totRow.hext)+'</td>'
+      + '<td class="nr">'+fm(totRow.viat)+'</td>'
+      + '<td class="nr">'+fm(totRow.prima)+'</td>'
+      + '<td class="nr">'+fm(totRow.agPag)+'</td>'
+      + '<td class="nr">'+fm(totRow.desp)+'</td>'
+      + '<td class="nr" style="background:var(--tbg2,#f5f5f5)">'+fm(totRow.haberes)+'</td>'
+      + '<td class="nr" style="color:var(--ora)">'+fm(totRow.apPat)+'</td>'
+      + '<td class="nr" style="color:#7B1FA2">'+fm(totRow.provLic)+'</td>'
+      + '<td class="nr" style="color:#7B1FA2">'+fm(totRow.provSV)+'</td>'
+      + '<td class="nr" style="color:#7B1FA2">'+fm(totRow.provAg)+'</td>'
+      + '<td class="nr" style="color:var(--red)">'+fm(totRow.costo)+'</td>'
+      + '</tr>';
+    document.getElementById('tbCostDet').innerHTML = hd;
+  } else {
+    // Vista resumen: todos los empleados, totales anuales
+    document.getElementById('costDetBox').style.display='none';
+    document.getElementById('costResBox').style.display='';
+    var lista2 = emps.filter(function(e){ return !filtCC2 || e.cc === filtCC2; });
+    var hr='', totGen={haberes:0,apPat:0,provTot:0,costo:0};
+    lista2.forEach(function(e){
+      var acu={haberes:0,apPat:0,provTot:0,costo:0};
+      for(var m2=1;m2<=12;m2++){
+        var c2=calcCostEmp(e,m2,cAnio);
+        acu.haberes+=c2.haberes;acu.apPat+=c2.apPat;acu.provTot+=c2.provTot;acu.costo+=c2.costo;
+      }
+      if(acu.costo<0.01) return; // skip empleados sin actividad
+      totGen.haberes+=acu.haberes;totGen.apPat+=acu.apPat;totGen.provTot+=acu.provTot;totGen.costo+=acu.costo;
+      hr += '<tr>'
+        + '<td><strong>'+e.num+'</strong></td><td>'+e.nombre+'</td>'
+        + '<td><strong>'+e.cc+'</strong></td>'
+        + '<td class="nr">'+fm(acu.haberes)+'</td>'
+        + '<td class="nr" style="color:var(--ora)">'+fm(acu.apPat)+'</td>'
+        + '<td class="nr" style="color:#7B1FA2">'+fm(acu.provTot)+'</td>'
+        + '<td class="nr" style="color:var(--red);font-weight:700">'+fm(acu.costo)+'</td>'
+        + '</tr>';
+    });
+    // Fila total general
+    hr += '<tr style="font-weight:700;border-top:2px solid var(--g3)">'
+      + '<td colspan="3">TOTAL</td>'
+      + '<td class="nr">'+fm(totGen.haberes)+'</td>'
+      + '<td class="nr" style="color:var(--ora)">'+fm(totGen.apPat)+'</td>'
+      + '<td class="nr" style="color:#7B1FA2">'+fm(totGen.provTot)+'</td>'
+      + '<td class="nr" style="color:var(--red)">'+fm(totGen.costo)+'</td>'
+      + '</tr>';
+    document.getElementById('tbCostRes').innerHTML = hr;
+  }
+}
+
+function expCostCSV(){
+  var cAnio=parseInt(document.getElementById('costAnio').value||anio);
+  var filtCC2=document.getElementById('costCC').value;
+  var filtEmp=document.getElementById('costEmp').value;
+  var MNa=['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Set','Oct','Nov','Dic'];
+  var hdr='Num,Nombre,CC,Mes,Sueldo,Presentismo,Pres.Ant,HE,Viaticos,Prima,SV cobrado,Despidos,Total Haberes,Ap.Pat. Mes,Prov.Lic,Prov.SV,Prov.Ag,Costo Total\n';
+  var c=hdr;
+  var lista=emps.filter(function(e){
+    if(filtCC2&&e.cc!==filtCC2)return false;
+    if(filtEmp&&String(e.num)!==String(filtEmp))return false;
+    return true;
+  });
+  lista.forEach(function(e){
+    for(var m2=1;m2<=12;m2++){
+      var d=calcCostEmp(e,m2,cAnio);
+      if(d.costo<0.01)continue;
+      c+=e.num+',"'+e.nombre+'",'+e.cc+','+MNa[m2-1]+','+d.s.toFixed(2)+','+d.pres.toFixed(2)+','+d.presAnt.toFixed(2)+','+d.hext.toFixed(2)+','+d.viat.toFixed(2)+','+d.prima.toFixed(2)+','+d.agPag.toFixed(2)+','+d.desp.toFixed(2)+','+d.haberes.toFixed(2)+','+d.apPat.toFixed(2)+','+d.provLic.toFixed(2)+','+d.provSV.toFixed(2)+','+d.provAg.toFixed(2)+','+d.costo.toFixed(2)+'\n';
+    }
+  });
+  dlCSV(c,'costo_funcionarios_'+cAnio+'.csv');
+}
+
+function expCostXLSX(){
+  tryXLSX(function(err){
+    if(err){expCostCSV();return;}
+    var cAnio=parseInt(document.getElementById('costAnio').value||anio);
+    var filtCC2=document.getElementById('costCC').value;
+    var filtEmp=document.getElementById('costEmp').value;
+    var MNa=['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Set','Oct','Nov','Dic'];
+    var rows=[['N°','Nombre','CC','Centro CC','Mes',
+      'Sueldo','Presentismo','Pres.Ant (G.19.601)','Horas Extras','Viáticos','Prima','SV cobrado','Despidos',
+      'Total Haberes','Ap.Patronales s/haberes','Prov.Licencia (c/cargas)','Prov.Sal.Vacacional','Prov.Aguinaldo (c/BPS)',
+      'Total Provisiones','Costo Total Empresa']];
+    var lista=emps.filter(function(e){
+      if(filtCC2&&e.cc!==filtCC2)return false;
+      if(filtEmp&&String(e.num)!==String(filtEmp))return false;
+      return true;
+    });
+    lista.forEach(function(e){
+      for(var m2=1;m2<=12;m2++){
+        var d=calcCostEmp(e,m2,cAnio);
+        if(d.costo<0.01)continue;
+        rows.push([e.num,e.nombre,e.cc,ccN(e.cc),MNa[m2-1],
+          +d.s.toFixed(2),+d.pres.toFixed(2),+d.presAnt.toFixed(2),+d.hext.toFixed(2),
+          +d.viat.toFixed(2),+d.prima.toFixed(2),+d.agPag.toFixed(2),+d.desp.toFixed(2),
+          +d.haberes.toFixed(2),+d.apPat.toFixed(2),
+          +d.provLic.toFixed(2),+d.provSV.toFixed(2),+d.provAg.toFixed(2),
+          +d.provTot.toFixed(2),+d.costo.toFixed(2)]);
+      }
+    });
+    var ws=XLSX.utils.aoa_to_sheet(rows);
+    // Ancho de columnas
+    ws['!cols']=[{wch:6},{wch:28},{wch:7},{wch:22},{wch:5},
+      {wch:12},{wch:12},{wch:16},{wch:12},{wch:10},{wch:10},{wch:12},{wch:10},
+      {wch:14},{wch:18},{wch:18},{wch:16},{wch:18},{wch:16},{wch:16}];
+    var wb=XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb,ws,'Costo por Funcionario');
+    XLSX.writeFile(wb,'costo_funcionarios_'+cAnio+'.xlsx');
+  });
 }
 function cm(id){document.getElementById(id).classList.remove('on');}
 document.querySelectorAll('.mo').forEach(function(m){m.addEventListener('click',function(e){if(e.target===m)m.classList.remove('on');});});
