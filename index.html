@@ -232,7 +232,7 @@ footer{text-align:center;padding:14px;font-size:11px;color:var(--g5);}
   </div>
   <div class="tw">
     <div class="tbar">
-      <input class="si" placeholder="Buscar nombre..." oninput="eBus=this.value;rendEmps()">
+      <input class="si" placeholder="Buscar nombre..." oninput="eBus=this.value;debEmps()">
       <select class="fs" onchange="eCC=this.value;rendEmps()" id="filtCC"><option value="">Todos los CC</option></select>
     </div>
     <div style="display:flex;gap:8px;margin-bottom:8px;align-items:center;flex-wrap:wrap">
@@ -269,7 +269,7 @@ footer{text-align:center;padding:14px;font-size:11px;color:var(--g5);}
     <button class="btn bo sm" onclick="expLicsXLSX()">&#8595; Excel Licencias</button>
   </div>
   <div class="tw">
-    <div class="tbar"><input class="si" placeholder="Buscar..." oninput="lBus=this.value;rendLics()"></div>
+    <div class="tbar"><input class="si" placeholder="Buscar..." oninput="lBus=this.value;debLics()"></div>
     <table class="t"><thead><tr>
       <th style="width:32px"><input type="checkbox" id="chkAllLics" onchange="toggleAllLics(this)"></th>
       <th style="width:60px">N</th><th>Nombre</th><th>CC</th><th>Corr.</th><th>Tomados</th><th>Saldo</th><th>Desde</th><th>Hasta</th><th>Obs.</th><th></th>
@@ -288,7 +288,7 @@ footer{text-align:center;padding:14px;font-size:11px;color:var(--g5);}
   </div>
   <div class="tw">
     <div class="tbar">
-      <input class="si" placeholder="Buscar empleado..." oninput="pBus=this.value;rendProv()">
+      <input class="si" placeholder="Buscar empleado..." oninput="pBus=this.value;debProv()">
       <select class="fs" onchange="pCC=this.value;rendProv()" id="filtPCC"><option value="">Todos los CC</option></select>
       <div style="display:flex;gap:4px;align-items:center;margin-left:auto;flex-wrap:wrap">
         <button class="itab on" id="btnMes" onclick="setVista('mes')">Mensual</button>
@@ -377,7 +377,7 @@ footer{text-align:center;padding:14px;font-size:11px;color:var(--g5);}
       <div class="ds" style="border:none;margin:0;padding:0">Historial <span id="histAnio" style="color:var(--t)">2026</span></div>
       <button class="btn bo sm" onclick="expHistXLSX()">&#8595; Exportar Bases</button>
     </div> style="color:var(--t)">2026</span></div>
-    <input class="si" style="max-width:260px;margin-bottom:10px" placeholder="Buscar..." oninput="hBus=this.value;rendHist()">
+    <input class="si" style="max-width:260px;margin-bottom:10px" placeholder="Buscar..." oninput="hBus=this.value;debHist()">
     <div class="tw" style="margin-bottom:0"><table class="t"><thead><tr>
       <th>N</th><th>Nombre</th><th>CC</th>
       <th class="nr">Ene</th><th class="nr">Feb</th><th class="nr">Mar</th><th class="nr">Abr</th>
@@ -750,6 +750,17 @@ function sg(k,v){
 function lg(k,d){
   try{var r=localStorage.getItem('ab_'+k);return r?JSON.parse(r):d;}catch(e){return d;}
 }
+// Reemplaza las opciones de un <select> de una sola vez y solo si cambiaron
+// (antes se hacia innerHTML += por cada opcion: cientos de reconstrucciones del DOM).
+function setSelOpts(sel,html,cur){
+  if(sel._optsHtml===html) return;
+  sel.innerHTML=html; sel._optsHtml=html;
+  if(cur!==undefined&&cur!==null){ sel.value=cur; if(sel.value!==String(cur)) sel.value=''; }
+}
+// Espera a que el usuario deje de tipear antes de volver a renderizar
+function deb(fn,ms){var t;return function(){clearTimeout(t);t=setTimeout(fn,ms||180);};}
+var debEmps=deb(function(){rendEmps();}), debLics=deb(function(){rendLics();}),
+    debProv=deb(function(){rendProv();}), debHist=deb(function(){rendHist();});
 
 function defCC(){return[
   {id:'1.01',n:'Biogas Maldonado',c:''},{id:'1.02',n:'Relleno Sanitario',c:''},
@@ -1670,8 +1681,8 @@ function rendLics(){
   var lbl=document.getElementById('lPendLbl');
   if(lbl) lbl.textContent='('+MN[mes-1]+' '+anio+')';
   document.getElementById('lCero').textContent=cntCero;
-  var sel=document.getElementById('lEmpSel');sel.innerHTML='';
-  emps.filter(activo).forEach(function(e){sel.innerHTML+='<option value="'+e.num+'">'+e.num+' - '+e.nombre+'</option>';});
+  var sel=document.getElementById('lEmpSel');
+  setSelOpts(sel,emps.filter(activo).map(function(e){return '<option value="'+e.num+'">'+e.num+' - '+e.nombre+'</option>';}).join(''));
   var lista=lics.filter(function(l){return !lBus||(l.empNombre.toLowerCase().indexOf(lBus.toLowerCase())>=0||String(l.empNum).indexOf(lBus)>=0);});
   var h='';
   lista.forEach(function(l,i){
@@ -2286,8 +2297,7 @@ function rendCost(){
   var ccSel = document.getElementById('costCC');
   if(ccSel){
     var curCC = ccSel.value;
-    ccSel.innerHTML = '<option value="">Todos</option>';
-    ccs.forEach(function(c){ ccSel.innerHTML += '<option value="'+c.id+'"'+(c.id===curCC?' selected':'')+'>'+c.id+' - '+c.n+'</option>'; });
+    setSelOpts(ccSel,'<option value="">Todos</option>'+ccs.map(function(c){ return '<option value="'+c.id+'">'+c.id+' - '+c.n+'</option>'; }).join(''),curCC);
   }
   var filtCC2 = ccSel ? ccSel.value : '';
 
@@ -2295,14 +2305,9 @@ function rendCost(){
   var empSel = document.getElementById('costEmp');
   if(empSel){
     var curEmp = empSel.value;
-    empSel.innerHTML = '<option value="">Todos</option>';
     var listaFilt = emps.filter(function(e){ return !filtCC2 || e.cc === filtCC2; });
-    listaFilt.forEach(function(e){
-      empSel.innerHTML += '<option value="'+e.num+'"'+(String(e.num)===String(curEmp)?' selected':'')+'>'+e.num+' - '+e.nombre+'</option>';
-    });
-    // Restaurar selección si cambió el CC y el emp no pertenece
-    if(curEmp && !listaFilt.find(function(e){ return String(e.num)===String(curEmp); }))
-      empSel.value = '';
+    // Si cambia el CC y el empleado no pertenece, setSelOpts vuelve a "Todos"
+    setSelOpts(empSel,'<option value="">Todos</option>'+listaFilt.map(function(e){ return '<option value="'+e.num+'">'+e.num+' - '+e.nombre+'</option>'; }).join(''),curEmp);
   }
   var filtEmp = empSel ? empSel.value : '';
 
