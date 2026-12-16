@@ -526,9 +526,10 @@ footer{text-align:center;padding:14px;font-size:11px;color:var(--g5);}
       <option value="">Todos</option>
     </select>
     <span style="font-size:11px;font-weight:700;color:var(--g7);text-transform:uppercase">Empleado:</span>
-    <select id="costEmp" class="fi" style="width:220px" onchange="rendCost()">
-      <option value="">Todos</option>
-    </select>
+    <input type="search" id="costEmpBus" class="fi" style="width:270px" list="costEmpList" autocomplete="off"
+      placeholder="Escribí nombre o N° (vacío = todos)" oninput="costEmpInput()" onchange="costEmpCommit()">
+    <datalist id="costEmpList"></datalist>
+    <input type="hidden" id="costEmp" value="">
     <button class="btn bp" onclick="rendCost()">Actualizar</button>
   </div>
 
@@ -2289,6 +2290,40 @@ function calcCostEmp(e, m, a){
   };
 }
 
+function costEsc(t){return String(t).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');}
+function costEmpLabel(e){return e.num+' - '+e.nombre;}
+function costEmpLista(){
+  var cc=document.getElementById('costCC').value;
+  return emps.filter(function(e){return !cc||e.cc===cc;});
+}
+// Mientras se escribe: vaciar = todos; elegir una sugerencia (texto exacto) = filtra al instante
+function costEmpInput(){
+  var bus=document.getElementById('costEmpBus'), hid=document.getElementById('costEmp');
+  var txt=bus.value.trim();
+  if(!txt){ bus.style.borderColor=''; bus.title=''; if(hid.value!==''){hid.value='';rendCost();} return; }
+  var ex=costEmpLista().filter(function(e){return costEmpLabel(e)===txt;});
+  if(ex.length===1 && hid.value!==String(ex[0].num)){
+    hid.value=String(ex[0].num); bus.style.borderColor=''; bus.title=''; rendCost();
+  }
+}
+// Al presionar Enter o salir del campo: acepta N° exacto o un texto que coincida con un solo empleado
+function costEmpCommit(){
+  var bus=document.getElementById('costEmpBus'), hid=document.getElementById('costEmp');
+  var txt=bus.value.trim();
+  if(!txt){ costEmpInput(); return; }
+  var lista=costEmpLista(), low=txt.toLowerCase();
+  var c=lista.filter(function(e){return costEmpLabel(e)===txt||String(e.num)===txt;});
+  if(!c.length) c=lista.filter(function(e){return costEmpLabel(e).toLowerCase().indexOf(low)>=0;});
+  if(c.length===1){
+    var cambio=hid.value!==String(c[0].num);
+    hid.value=String(c[0].num); bus.value=costEmpLabel(c[0]); bus.style.borderColor=''; bus.title='';
+    if(cambio) rendCost();
+  }else{
+    bus.style.borderColor=c.length?'var(--ora)':'var(--red)';
+    bus.title=c.length?('Hay '+c.length+' coincidencias: elegí una de las sugerencias'):'Sin coincidencias';
+  }
+}
+
 function rendCost(){
   var cAnio = parseInt(document.getElementById('costAnio').value||anio);
   var cMesStr = document.getElementById('costMes') ? document.getElementById('costMes').value : '';
@@ -2301,13 +2336,15 @@ function rendCost(){
   }
   var filtCC2 = ccSel ? ccSel.value : '';
 
-  // Poblar select Empleado
+  // Sugerencias del buscador de empleado (costEmp es un campo oculto con el N° elegido)
   var empSel = document.getElementById('costEmp');
-  if(empSel){
-    var curEmp = empSel.value;
-    var listaFilt = emps.filter(function(e){ return !filtCC2 || e.cc === filtCC2; });
-    // Si cambia el CC y el empleado no pertenece, setSelOpts vuelve a "Todos"
-    setSelOpts(empSel,'<option value="">Todos</option>'+listaFilt.map(function(e){ return '<option value="'+e.num+'">'+e.num+' - '+e.nombre+'</option>'; }).join(''),curEmp);
+  var empBus = document.getElementById('costEmpBus');
+  var listaFilt = emps.filter(function(e){ return !filtCC2 || e.cc === filtCC2; });
+  var dl = document.getElementById('costEmpList');
+  if(dl) setSelOpts(dl, listaFilt.map(function(e){ return '<option value="'+costEsc(costEmpLabel(e))+'"></option>'; }).join(''));
+  // Si cambió el CC y el empleado elegido ya no pertenece, volver a "todos"
+  if(empSel && empSel.value && !listaFilt.some(function(e){ return String(e.num)===String(empSel.value); })){
+    empSel.value=''; if(empBus){ empBus.value=''; empBus.style.borderColor=''; empBus.title=''; }
   }
   var filtEmp = empSel ? empSel.value : '';
 
