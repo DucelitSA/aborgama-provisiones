@@ -272,7 +272,7 @@ footer{text-align:center;padding:14px;font-size:11px;color:var(--g5);}
     <div class="tbar"><input class="si" placeholder="Buscar..." oninput="lBus=this.value;debLics()"></div>
     <table class="t"><thead><tr>
       <th style="width:32px"><input type="checkbox" id="chkAllLics" onchange="toggleAllLics(this)"></th>
-      <th style="width:60px">N</th><th>Nombre</th><th>CC</th><th>Corr.</th><th>Tomados</th><th>Saldo</th><th>Desde</th><th>Hasta</th><th>Obs.</th><th></th>
+      <th style="width:60px">N</th><th>Nombre</th><th>CC</th><th id="thLCorr">Corr.</th><th>Tomados</th><th>Saldo</th><th id="thLGen">Gen.</th><th>Desde</th><th>Hasta</th><th>Obs.</th><th></th>
     </tr></thead><tbody id="tbLics"></tbody></table>
   </div>
 </section>
@@ -974,14 +974,40 @@ function ccN(id){var c=ccs.find(function(x){return x.id===id;});return c?c.n:id;
 function activo(e){if(!e.egreso)return true;return new Date(e.egreso)>=new Date(anio,mes-1,1);}
 function activoEn(e,m,a){if(!e.egreso)return true;return new Date(e.egreso)>=new Date(a,m-1,1);}
 
-function diasUY(ingreso){
+function diasUY(ingreso,ref){
   if(!ingreso)return 20;
-  // Antigüedad desde el ÚLTIMO ingreso (período activo)
-  var y=(new Date()-new Date(ingreso))/(365.25*86400000);
-  if(y<5)return 20;if(y<10)return 21;if(y<15)return 22;
-  if(y<20)return 23;if(y<25)return 24;if(y<30)return 25;if(y<35)return 26;return 27;
+  // Antiguedad desde el ULTIMO ingreso (periodo activo). Ley 12.590 art.2: 20 dias, y desde los 5 anios
+  // un dia complementario por cada 4 anios de antiguedad (5a=21, 8a=22, 12a=23 ... coincide con los diasLic cargados).
+  var y=((ref||new Date())-new Date(ingreso))/(365.25*86400000);
+  return y<5?20:20+Math.floor(y/4);
 }
 function getDL(e){return(e.diasLic&&e.diasLic>0)?e.diasLic:diasUY(e.ingreso);}
+
+// ── Licencia anual (Uruguay): se GENERA trabajando en un anio y se GOZA el anio siguiente ──
+function licFecha(str){var p=String(str).split('-');return new Date(+p[0],+p[1]-1,+(p[2]||'1').slice(0,2));}
+function licAnioDe(str){return str?(+String(str).slice(0,4)||anio):anio;}
+// Dias generados en el anio civil g por el periodo de trabajo vigente. Anio completo = dias anuales; si ingreso
+// (o egreso) dentro del anio es proporcional: meses trabajados x anuales/12 (meses de 30 dias, criterio MTSS 1,66/mes).
+// hastaMes (opcional) corta el anio a fin de ese mes, para ver lo que se va generando.
+function licGenerados(e,g,hastaMes){
+  if(!e||!e.ingreso)return 0;
+  var ini=new Date(g,0,1), fin=new Date(g,hastaMes||12,0);
+  var ing=licFecha(e.ingreso); if(ing>ini)ini=ing;
+  if(e.egreso){var eg=licFecha(e.egreso); if(eg<fin)fin=eg;}
+  if(fin<ini)return 0;
+  var ultimoDia=new Date(fin.getFullYear(),fin.getMonth()+1,0).getDate()===fin.getDate();
+  var d1=Math.min(ini.getDate(),30), d2=ultimoDia?30:Math.min(fin.getDate(),30);
+  var dias360=(fin.getFullYear()-ini.getFullYear())*360+(fin.getMonth()-ini.getMonth())*30+(d2-d1)+1;
+  var meses=Math.min(12,Math.max(0,dias360/30));
+  return getDL(e)/12*meses;
+}
+// Dias que corresponde gozar en el anio X = lo generado en X-1, cerrado al 31/12/X-1 (entero, redondeo al mas proximo)
+function licACorresponder(e,X){
+  if(!e)return 0;
+  if(!e.ingreso)return getDL(e);
+  return Math.round(licGenerados(e,X-1)+1e-9);
+}
+function licFmt(n){return String(Math.round(n*10)/10).replace('.',',');}
 
 // Guardar período anterior al reingresar un empleado
 function guardarPeriodoAnterior(e, nuevoIngreso){
@@ -1380,7 +1406,7 @@ function expLicsXLSX(){
     var rows=[['N','Nombre','CC','Dias Corresponden','Dias Tomados','Desde','Hasta','Obs.']];
     lics.forEach(function(l){
       var e=emps.find(function(x){return x.num===l.empNum;});
-      rows.push([l.empNum,l.empNombre,l.cc,e?getDL(e):(l.diasCorr||22),l.diasTomados,l.desde||'',l.hasta||'',l.obs||'']);
+      rows.push([l.empNum,l.empNombre,l.cc,e?licACorresponder(e,licAnioDe(l.desde)):(l.diasCorr||22),l.diasTomados,l.desde||'',l.hasta||'',l.obs||'']);
     });
     var ws=XLSX.utils.aoa_to_sheet(rows);
     var wb=XLSX.utils.book_new();
@@ -1626,7 +1652,7 @@ function procLicsXLSX(file){
           var dd=new Date(+p1[0],+p1[1]-1,+p1[2]);
           var hh=new Date(+p2[0],+p2[1]-1,+p2[2]);
           var diasTom=diasLaborables(dd,hh);
-          lics.push({empNum:num,empNombre:e.nombre,cc:e.cc,diasCorr:getDL(e),
+          lics.push({empNum:num,empNombre:e.nombre,cc:e.cc,diasCorr:licACorresponder(e,licAnioDe(desde)),
             diasTomados:diasTom,desde:desde,hasta:hasta,obs:''});
           added++;
         });
@@ -1652,6 +1678,9 @@ function rendLics(){
     return d<=fm2&&h>=im;
   });
   document.getElementById('lEn').textContent=inM.length;
+  var thC=document.getElementById('thLCorr'),thG=document.getElementById('thLGen');
+  if(thC){thC.textContent='Corr. '+anio;thC.title='Dias a gozar en '+anio+' = generados en '+(anio-1)+' (proporcional si ingreso ese anio)';}
+  if(thG){thG.textContent='Gen. '+anio;thG.title='Generado en '+anio+' hasta fin de '+MN[mes-1]+', para gozar en '+(anio+1);}
   // Dias pendientes: solo empleados que tienen al menos una licencia registrada
   // Saldo = diasCorr - total dias tomados (incluyendo negativos)
   var totalPend=0, cntCero=0;
@@ -1673,7 +1702,7 @@ function rendLics(){
     var data=licsByEmp[num];
     // Usar dCorr del empleado si está disponible, sino del registro de licencia
     var e=emps.find(function(x){return x.num===parseInt(num);});
-    var dCorr=e?getDL(e):(data.corr||20);
+    var dCorr=e?licACorresponder(e,anio):(data.corr||20);
     var saldo=dCorr-data.tomados;
     totalPend+=saldo;
     if(saldo<=0) cntCero++;
@@ -1688,7 +1717,8 @@ function rendLics(){
   var h='';
   lista.forEach(function(l,i){
     var eForS=emps.find(function(x){return x.num===l.empNum;});
-    var dCorr=eForS?getDL(eForS):(l.diasCorr||22);
+    var dCorr=eForS?licACorresponder(eForS,anio):(l.diasCorr||22);
+    var gen=eForS?licGenerados(eForS,anio,mes):0;
     var fHastaL=new Date(anio,mes,0);
     var tomados=lics.filter(function(x){
       if(x.empNum!==l.empNum||!x.desde) return false;
@@ -1702,11 +1732,12 @@ function rendLics(){
       +'<td><strong>'+l.empNum+'</strong></td><td>'+l.empNombre+'</td><td>'+l.cc+'</td>'
       +'<td>'+dCorr+'</td><td>'+l.diasTomados+'</td>'
       +'<td><span class="bdg '+(s>0?'bo2':(s<0?'br':'bv'))+'">'+s+'d</span></td>'
+      +'<td title="Se va generando en '+anio+' para gozar en '+(anio+1)+'">'+licFmt(gen)+'</td>'
       +'<td>'+(l.desde||'-')+'</td><td>'+(l.hasta||'-')+'</td><td>'+(l.obs||'-')+'</td>'
       +'<td><button class="btn bo sm" onclick="abrirLic('+li+')">editar</button> '
       +'<button class="btn brd sm" onclick="borrarLic('+li+')">x</button></td></tr>';
   });
-  document.getElementById('tbLics').innerHTML=h||'<tr><td colspan="11" style="text-align:center;padding:20px;color:var(--g5)">Sin licencias</td></tr>';
+  document.getElementById('tbLics').innerHTML=h||'<tr><td colspan="12" style="text-align:center;padding:20px;color:var(--g5)">Sin licencias</td></tr>';
   aplicarRolTablas();
 }
 function abrirLic(idx){
@@ -1724,7 +1755,7 @@ function abrirLic(idx){
     document.getElementById('licEdit').style.display='block';
     document.getElementById('lNum').value=l.empNum;document.getElementById('lNom').value=l.empNombre;
     var eForDL=emps.find(function(x){return x.num===l.empNum;});
-    document.getElementById('lDCorr').value=eForDL?getDL(eForDL):(l.diasCorr||22);
+    document.getElementById('lDCorr').value=eForDL?licACorresponder(eForDL,licAnioDe(l.desde)):(l.diasCorr||22);
     document.getElementById('lDsd').value=l.desde||'';document.getElementById('lHst').value=l.hasta||'';
     document.getElementById('lDTom').value=l.diasTomados||0;document.getElementById('lObs').value=l.obs||'';
     popLicCC(l.cc||'');
@@ -1757,7 +1788,7 @@ function poblarSelectCC(selId, valorActual){
 function autoNom(){
   var num=parseInt(document.getElementById('lNum').value)||0;
   var e=emps.find(function(x){return x.num===num;});
-  if(e){document.getElementById('lNom').value=e.nombre;document.getElementById('lDCorr').value=getDL(e);popLicCC(e.cc);}
+  if(e){document.getElementById('lNom').value=e.nombre;document.getElementById('lDCorr').value=licACorresponder(e,anio);popLicCC(e.cc);}
 }
 function saveLic(){
   var idx=parseInt(document.getElementById('lIdx').value);
@@ -1768,7 +1799,7 @@ function saveLic(){
     l={empNum:eNum2,
       empNombre:eRef?eRef.nombre:document.getElementById('lNom').value,
       cc:eRef?eRef.cc:document.getElementById('lCC').value,
-      diasCorr:eRef?getDL(eRef):(parseInt(document.getElementById('lDCorr').value)||22),
+      diasCorr:eRef?licACorresponder(eRef,licAnioDe(document.getElementById('lDsd').value)):(parseInt(document.getElementById('lDCorr').value)||22),
       diasTomados:parseInt(document.getElementById('lDTom').value)||0,
       desde:document.getElementById('lDsd').value,hasta:document.getElementById('lHst').value,
       obs:document.getElementById('lObs').value};
@@ -1776,7 +1807,7 @@ function saveLic(){
   }else{
     var num=parseInt(document.getElementById('lEmpSel').value);
     var e=emps.find(function(x){return x.num===num;});if(!e){alert('Empleado no encontrado');return;}
-    l={empNum:num,empNombre:e.nombre,cc:e.cc,diasCorr:getDL(e),
+    l={empNum:num,empNombre:e.nombre,cc:e.cc,diasCorr:licACorresponder(e,licAnioDe(document.getElementById('lDsd').value)),
       diasTomados:parseInt(document.getElementById('lDTom').value)||0,
       desde:document.getElementById('lDsd').value,hasta:document.getElementById('lHst').value,
       obs:document.getElementById('lObs').value};
